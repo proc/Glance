@@ -1,0 +1,18 @@
+[package]
+name = "glance"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.37.0"
+image = "0.25.10"
+kamadak-exif = "0.6.2"
+rfd = "0.18.0"
+sigstore = "0.15.0"
+trash = "5.4.0"
+unrar = "0.5.8"
+winit = "0.30"
+zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.21.2", default-features = false }
