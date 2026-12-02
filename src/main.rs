@@ -321,8 +321,13 @@ struct Viewer {
     /// The settings as last written to disk.
     saved: settings::Settings,
     panel: Option<Panel>,
-    /// How each group in the File Types panel stands, read when it opens.
+    /// How each group in the File Types panel stands, re-read while it is open.
     file_types: Vec<assoc::Status>,
+    file_types_read_at: f64,
+    /// Changes asked for that macOS has not applied yet (it asks the user to
+    /// confirm each one): the group, the state asked for, and when to stop
+    /// waiting.
+    file_types_pending: Vec<(usize, bool, f64)>,
     history: history::History,
     /// Whether `history` has changes that are not on disk yet.
     history_dirty: bool,
@@ -403,6 +408,8 @@ impl Viewer {
             saved: settings::Settings::default(),
             panel: None,
             file_types: Vec::new(),
+            file_types_read_at: 0.0,
+            file_types_pending: Vec::new(),
             history: history::History::default(),
             history_dirty: false,
             menu_recents: Vec::new(),
@@ -1587,12 +1594,30 @@ impl Viewer {
     }
 
     fn open_file_types(&mut self) {
-        self.file_types = assoc::GROUPS.iter().map(assoc::status).collect();
+        self.read_file_types();
         self.panel = Some(Panel::FileTypes);
+    }
+
+    /// Ask the system which app opens each group, and drop any pending change
+    /// that has now happened (or been waiting too long).
+    fn read_file_types(&mut self) {
+        self.file_types = assoc::GROUPS.iter().map(assoc::status).collect();
+        self.file_types_read_at = self.now;
+        let (now, statuses) = (self.now, &self.file_types);
+        self.file_types_pending.retain(|&(index, wanted, until)| {
+            now < until && statuses.get(index).is_some_and(|s| s.ours != wanted)
+        });
     }
 
     /// Choose which kinds of file open in Glance when double-clicked.
     fn file_types_panel(&mut self, ctx: &egui::Context) {
+        // macOS applies a change only once the user has confirmed it in a
+        // dialog of its own, so keep checking while the panel is up.
+        if self.now - self.file_types_read_at > 1.0 {
+            self.read_file_types();
+        }
+        ctx.request_repaint_after_secs(1.0);
+
         let mut change = None;
         egui::Area::new(egui::Id::unique("file-types"))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1621,12 +1646,14 @@ impl Viewer {
                         return;
                     }
                     ui.label(note(
-                        "Files of these types open in Glance when double-clicked.",
+                        "Files of these types open in Glance when double-clicked. \
+                         macOS asks you to confirm each change.",
                     ));
                     ui.add_space(8.0);
 
                     for (index, group) in assoc::GROUPS.iter().enumerate() {
                         let status = self.file_types.get(index).cloned().unwrap_or_default();
+                        let waiting = self.file_types_pending.iter().any(|p| p.0 == index);
                         ui.horizontal(|ui| {
                             ui.set_height(26.0);
                             ui.label(
@@ -1641,8 +1668,12 @@ impl Viewer {
                                     if toggle(ui, &mut on).changed() {
                                         change = Some((index, on));
                                     }
-                                    // Say who has the job when it isn't us.
-                                    if let Some(app) = status.current.filter(|_| !status.ours) {
+                                    if waiting {
+                                        ui.label(note("Waiting for you to confirm…"));
+                                    } else if let Some(app) =
+                                        status.current.filter(|_| !status.ours)
+                                    {
+                                        // Say who has the job when it isn't us.
                                         ui.label(note(&elide(&app, 22)));
                                     }
                                 },
@@ -1654,14 +1685,16 @@ impl Viewer {
 
         if let Some((index, on)) = change {
             let group = &assoc::GROUPS[index];
-            if !assoc::set(group, on) {
+            self.file_types_pending.retain(|p| p.0 != index);
+            if assoc::set(group, on) {
+                self.file_types_pending.push((index, on, self.now + 120.0));
+            } else {
                 self.say(if on {
                     "Couldn’t change the default app"
                 } else {
                     "No earlier app to hand these back to"
                 });
             }
-            self.file_types = assoc::GROUPS.iter().map(assoc::status).collect();
         }
     }
 
@@ -2079,20 +2112,6 @@ impl eframe::App for Viewer {
             }
         }
         self.handle_keys(&ctx);
-        // DEBUG-SHOT-BEGIN
-        if std::env::var("GLANCE_SHOT").is_ok() {
-            use std::sync::atomic::{AtomicU32, Ordering as O};
-            static FRAMES: AtomicU32 = AtomicU32::new(0);
-            let n = FRAMES.fetch_add(1, O::Relaxed);
-            ctx.request_repaint();
-            let bmp = assoc::GROUPS.iter().find(|g| g.label == "BMP").unwrap();
-            if n == 30 { eprintln!("TMP {now:.1}s set on  ok {}", assoc::set(bmp, true)); }
-            if n > 30 && n < 1500 && n % 150 == 0 { eprintln!("TMP {now:.1}s ours {}", assoc::status(bmp).ours); }
-            if n == 1500 { eprintln!("TMP {now:.1}s set off ok {}", assoc::set(bmp, false)); }
-            if n > 1500 && n % 150 == 0 { eprintln!("TMP {now:.1}s ours {}", assoc::status(bmp).ours); }
-            if n == 2700 { std::process::exit(0); }
-        }
-        // DEBUG-SHOT-END
 
         let response = ui.allocate_rect(full, Sense::click_and_drag());
         let pointer = response.hover_pos();

@@ -85,6 +85,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             </array>
         </dict>
         <dict>
+            <!-- Other apps may have named these types first; claim the
+                 extensions too so Glance is offered either way. -->
+            <key>CFBundleTypeName</key>
+            <string>Comic Book Archive</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>cbz</string>
+                <string>cbr</string>
+            </array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key>
             <string>Image</string>
             <key>CFBundleTypeRole</key>

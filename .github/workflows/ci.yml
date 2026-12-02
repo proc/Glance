@@ -1,0 +1,47 @@
+# Checks every push to main and every pull request: formatting, lints, tests,
+# and that the app bundle still builds.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Matches LSMinimumSystemVersion in scripts/bundle.sh.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  check:
+    name: Test and build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Build Glance.app
+        run: ./scripts/bundle.sh

@@ -1,0 +1,82 @@
+# Builds and publishes a release when a version tag is pushed:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# The tag must match the version in Cargo.toml. It can also be run by hand
+# from the Actions tab, which builds the same downloads as a workflow artifact
+# without publishing anything.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to create the release
+
+env:
+  CARGO_TERM_COLOR: always
+  # Matches LSMinimumSystemVersion in scripts/bundle.sh.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-latest # Apple Silicon
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Build and package
+        run: ./scripts/package.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Glance-macos
+          path: |
+            dist/Glance-*.zip
+            dist/Glance-*.dmg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files="dist/Glance-*.zip dist/Glance-*.dmg dist/SHA256SUMS.txt"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Re-running for an existing release replaces its downloads.
+            gh release upload "$GITHUB_REF_NAME" $files --clobber
+            exit 0
+          fi
+          # A tag like v0.2.0-beta.1 is published as a pre-release.
+          case "$GITHUB_REF_NAME" in
+            *-*) prerelease=--prerelease ;;
+            *) prerelease= ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" $files \
+            --title "Glance ${GITHUB_REF_NAME#v}" \
+            --notes-file .github/release-notes.md \
+            --generate-notes \
+            --verify-tag \
+            $prerelease

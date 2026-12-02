@@ -4,6 +4,11 @@
 //! make it Glance, and remembers which app had the job before so the change
 //! can be undone — the system has no way to simply "unset" a default.
 //!
+//! A request is not the same as a change. macOS shows its own dialog asking
+//! the user to confirm, and only then (seconds later, or never) does the
+//! default move. So [`set`] reports whether the request was accepted, and
+//! callers should keep reading [`status`] to learn what actually happened.
+//!
 //! It only works from the app bundle: a bare binary has no bundle identifier
 //! for Launch Services to point at.
 
@@ -27,14 +32,10 @@ pub const GROUPS: &[Group] = &[
     group("AVIF", &["avif"], true),
     group("TIFF", &["tif", "tiff"], true),
     group("BMP", &["bmp"], true),
-    group(
-        "Other images",
-        &[
-            "ico", "tga", "qoi", "hdr", "exr", "pnm", "pbm", "pgm", "ppm", "dds", "ff",
-        ],
-        false,
-    ),
     group("Comics", &["cbz", "cbr"], false),
+    // The rarer image formats are left out on purpose: each is its own type
+    // to macOS, and so its own confirmation dialog. They can still be given
+    // to Glance from Finder's Get Info window.
 ];
 
 const fn group(
@@ -83,15 +84,24 @@ pub fn status(group: &Group) -> Status {
     }
 }
 
-/// Make Glance the default for a group, or give the group back to whatever
-/// opened it before. Returns false if any format could not be changed.
+/// Ask for Glance to become the default for a group, or for the group to go
+/// back to whatever opened it before. Returns false if any of the requests
+/// could not be made.
 pub fn set(group: &Group, on: bool) -> bool {
     let Some(me) = sys::bundle_id() else {
         return false;
     };
     let mut previous = Previous::load();
     let mut all_ok = true;
+    // Extensions that name the same type (`jpg`, `jpeg`) need only one
+    // request, and so only one confirmation.
+    let mut asked = Vec::new();
     for &extension in group.extensions {
+        match sys::type_id(extension) {
+            Some(id) if asked.contains(&id) => continue,
+            Some(id) => asked.push(id),
+            None => {}
+        }
         let current = sys::handler(extension);
         let is_me = current
             .as_deref()
@@ -103,9 +113,8 @@ pub fn set(group: &Group, on: bool) -> bool {
             }
             Some(me.clone())
         } else {
-            // Not conditional on Glance being the default right now: the
-            // system applies changes with a delay, so what we just read may
-            // be out of date.
+            // Not conditional on Glance being the default right now: an
+            // earlier request may still be waiting on the user.
             previous
                 .get(extension)
                 .or_else(|| group.preview_opens.then(|| PREVIEW.to_owned()))
@@ -177,6 +186,9 @@ impl Previous {
 #[cfg(not(target_os = "macos"))]
 mod sys {
     pub fn bundle_id() -> Option<String> {
+        None
+    }
+    pub fn type_id(_extension: &str) -> Option<String> {
         None
     }
     pub fn handler(_extension: &str) -> Option<String> {
@@ -304,6 +316,11 @@ mod sys {
         })
     }
 
+    /// The system's name for the type of files with `extension`.
+    pub fn type_id(extension: &str) -> Option<String> {
+        to_string(content_type(extension)?.0)
+    }
+
     /// This app's bundle identifier, if it is running from a bundle.
     pub fn bundle_id() -> Option<String> {
         // SAFETY: both calls follow the "get" rule, so nothing is released.
@@ -368,20 +385,18 @@ mod tests {
     }
 
     #[test]
-    fn every_supported_format_is_in_exactly_one_group() {
-        let mut grouped: Vec<&str> = GROUPS.iter().flat_map(|g| g.extensions).copied().collect();
-        let total = grouped.len();
-        grouped.sort_unstable();
-        grouped.dedup();
-        assert_eq!(grouped.len(), total, "an extension is listed twice");
+    fn groups_only_list_formats_glance_opens() {
+        let grouped: Vec<&str> = GROUPS.iter().flat_map(|g| g.extensions).copied().collect();
+        let mut unique = grouped.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), grouped.len(), "an extension is listed twice");
 
-        let mut supported: Vec<&str> = crate::EXTENSIONS
-            .iter()
-            .chain(crate::archive::EXTENSIONS)
-            .copied()
-            .collect();
-        supported.sort_unstable();
-        assert_eq!(grouped, supported);
+        for extension in grouped {
+            let supported = crate::EXTENSIONS.contains(&extension)
+                || crate::archive::EXTENSIONS.contains(&extension);
+            assert!(supported, "{extension} is not a format Glance opens");
+        }
     }
 
     #[test]

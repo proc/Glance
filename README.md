@@ -51,6 +51,7 @@ keystroke or a right-click away.
 - Save a copy as PNG, JPEG, WebP, TIFF or BMP, with rotation and flip applied
 - Move to Trash, with confirmation
 - Show in Finder
+- Make Glance the default app for the image and comic formats you choose
 
 <table>
   <tr>
@@ -73,8 +74,18 @@ supported.
 
 ## Install
 
-Glance is built from source. You need a recent [Rust toolchain](https://rustup.rs)
-(1.88 or later) and the Xcode command line tools.
+Download the latest `.dmg` from the
+[releases page](https://github.com/proc/Glance/releases), open it, and drag
+Glance into Applications. Releases are built for Apple Silicon.
+
+Glance is not signed with an Apple Developer ID, so macOS refuses to open it
+the first time. After trying once, go to System Settings › Privacy & Security
+and choose Open Anyway.
+
+### Building from source
+
+You need a recent [Rust toolchain](https://rustup.rs) (1.88 or later) and the
+Xcode command line tools.
 
 ```bash
 git clone https://github.com/proc/Glance.git
@@ -142,6 +153,19 @@ two-page and right-to-left comics, fit to width, the thumbnail strip, sort
 order and the slideshow interval. Settings and history are plain text files in
 `~/Library/Application Support/Glance/`.
 
+### Default app
+
+`File > Default File Types…` lists the common image formats and comics, each
+with a switch. Turning one on asks macOS to open that type in Glance when you
+double-click a file; turning it off hands the type back to the app that had it
+before. macOS shows its own dialog to confirm each change, and the switch
+moves once you have answered it. This needs `Glance.app`: it is not available
+when running with `cargo run`.
+
+The rarer formats (TGA, QOI, OpenEXR and so on) are not in the list. Set those
+from Finder: Get Info on a file, choose Glance under "Open with", then Change
+All.
+
 ## Platform support
 
 Glance is developed and tested on macOS on Apple Silicon. The core viewer is
@@ -166,11 +190,32 @@ live in `tests/fixtures/`.
 | `src/imageio.rs` | Decoding through macOS ImageIO |
 | `src/thumbs.rs` | Background thumbnail decoding |
 | `src/command.rs` | The list of actions shared by keys and menus |
+| `src/assoc.rs` | Making Glance the default app for file types |
 | `src/menu.rs` | The macOS menu bar |
 | `src/finder.rs` | Receiving files opened from Finder |
 | `src/settings.rs`, `src/history.rs` | Preferences, recents and comic bookmarks |
 | `scripts/bundle.sh` | Builds `Glance.app` |
+| `scripts/package.sh` | Packages the app as a zip and a disk image |
 | `scripts/make-icon.swift` | Renders the app icon |
+
+### Releasing
+
+Every push and pull request is checked by GitHub Actions: formatting, lints,
+tests, and that the app bundle builds. To publish a release, set the version
+in `Cargo.toml`, commit, then tag that commit with the same version and push
+the tag:
+
+```bash
+git tag v0.2.0
+```
+
+```bash
+git push origin v0.2.0
+```
+
+The release workflow tests, builds and packages the app, and attaches the
+`.dmg`, `.zip` and their checksums to a new GitHub release. A tag with a
+suffix, such as `v0.2.0-beta.1`, is published as a pre-release.
 
 Glance is built with [egui](https://github.com/emilk/egui) and
 [eframe](https://github.com/emilk/egui/tree/main/crates/eframe), and decodes
