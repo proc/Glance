@@ -78,10 +78,31 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             <string>Viewer</string>
             <key>LSHandlerRank</key>
             <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>local.glance.cbz</string>
+                <string>local.glance.cbr</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Image</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
             <array>
-                <string>cbz</string>
-                <string>cbr</string>
+                <string>qoi</string>
+                <string>ff</string>
+                <string>dds</string>
+                <string>tga</string>
+                <string>hdr</string>
+                <string>exr</string>
+                <string>pnm</string>
+                <string>pbm</string>
+                <string>pgm</string>
+                <string>ppm</string>
             </array>
         </dict>
         <dict>
@@ -95,6 +116,45 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             <array>
                 <string>public.folder</string>
             </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>local.glance.cbz</string>
+            <key>UTTypeDescription</key>
+            <string>Comic Book Archive (Zip)</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+                <string>public.archive</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>cbz</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>local.glance.cbr</string>
+            <key>UTTypeDescription</key>
+            <string>Comic Book Archive (RAR)</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+                <string>public.archive</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>cbr</string>
+                </array>
+            </dict>
         </dict>
     </array>
     <key>NSPrincipalClass</key>

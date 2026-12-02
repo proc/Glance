@@ -9,6 +9,8 @@ pub enum Command {
     /// Reopen the n-th entry of the recent list.
     OpenRecent(usize),
     Settings,
+    /// Choose which file types open in Glance by default.
+    FileTypes,
     Help,
 
     Next,

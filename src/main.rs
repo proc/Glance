@@ -11,6 +11,7 @@ use eframe::egui::{
 };
 
 mod archive;
+mod assoc;
 mod command;
 #[cfg(target_os = "macos")]
 mod finder;
@@ -259,6 +260,7 @@ enum Panel {
     Info,
     Help,
     ConfirmTrash,
+    FileTypes,
 }
 
 /// What is on screen: one image, or two comic pages side by side.
@@ -319,6 +321,8 @@ struct Viewer {
     /// The settings as last written to disk.
     saved: settings::Settings,
     panel: Option<Panel>,
+    /// How each group in the File Types panel stands, read when it opens.
+    file_types: Vec<assoc::Status>,
     history: history::History,
     /// Whether `history` has changes that are not on disk yet.
     history_dirty: bool,
@@ -398,6 +402,7 @@ impl Viewer {
             settings: settings::Settings::default(),
             saved: settings::Settings::default(),
             panel: None,
+            file_types: Vec::new(),
             history: history::History::default(),
             history_dirty: false,
             menu_recents: Vec::new(),
@@ -517,6 +522,7 @@ impl Viewer {
             }
             Command::Settings => return self.panel = Some(Panel::Settings),
             Command::Help => return self.panel = Some(Panel::Help),
+            Command::FileTypes => return self.open_file_types(),
             Command::ToggleDirection => return self.settings.rtl = !self.settings.rtl,
             Command::ToggleSpread => return self.toggle_spread(ctx),
             Command::ToggleThumbnails => {
@@ -1051,7 +1057,7 @@ impl Viewer {
                 Panel::Settings => command && pressed(Key::Comma),
                 Panel::Info => pressed(Key::I),
                 Panel::Help => help_key,
-                Panel::ConfirmTrash => false,
+                Panel::ConfirmTrash | Panel::FileTypes => false,
             };
             if pressed(Key::Escape) || own_key {
                 self.panel = None;
@@ -1344,6 +1350,7 @@ impl Viewer {
     /// A small floating card with the app's few preferences.
     fn settings_panel(&mut self, ctx: &egui::Context) {
         let mut edited = self.settings.clone();
+        let mut choose_file_types = false;
         let text = |s: &str| {
             egui::RichText::new(s)
                 .size(13.0)
@@ -1417,6 +1424,17 @@ impl Viewer {
                             ui.selectable_value(&mut edited.sort, sort, sort.label());
                         }
                     });
+                    if assoc::available() {
+                        row(ui, "Open files with Glance", &mut |ui| {
+                            let label = egui::RichText::new("Choose…").size(12.5);
+                            if ui
+                                .add(egui::Button::new(label).corner_radius(6.0))
+                                .clicked()
+                            {
+                                choose_file_types = true;
+                            }
+                        });
+                    }
                     row(ui, "Slideshow interval", &mut |ui| {
                         ui.add_sized(
                             [34.0, 18.0],
@@ -1436,6 +1454,9 @@ impl Viewer {
                 });
             });
 
+        if choose_file_types {
+            self.open_file_types();
+        }
         // Changing the page layout has to reload what's on screen.
         if edited.spread != self.settings.spread {
             self.toggle_spread(ctx);
@@ -1562,6 +1583,85 @@ impl Viewer {
 
         if let Some(command) = chosen.get() {
             self.run(command, ctx);
+        }
+    }
+
+    fn open_file_types(&mut self) {
+        self.file_types = assoc::GROUPS.iter().map(assoc::status).collect();
+        self.panel = Some(Panel::FileTypes);
+    }
+
+    /// Choose which kinds of file open in Glance when double-clicked.
+    fn file_types_panel(&mut self, ctx: &egui::Context) {
+        let mut change = None;
+        egui::Area::new(egui::Id::unique("file-types"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                card().show(ui, |ui| {
+                    ui.set_width(320.0);
+                    ui.spacing_mut().item_spacing = vec2(10.0, 6.0);
+                    ui.label(
+                        egui::RichText::new("Default File Types")
+                            .size(15.0)
+                            .strong()
+                            .color(Color32::from_gray(240)),
+                    );
+                    let note = |s: &str| {
+                        egui::RichText::new(s)
+                            .size(12.5)
+                            .color(Color32::from_gray(150))
+                    };
+                    if !assoc::available() {
+                        ui.add_space(4.0);
+                        ui.label(note(
+                            "This needs the Glance app. Build Glance.app and open it from \
+                             there to choose which files it opens.",
+                        ));
+                        return;
+                    }
+                    ui.label(note(
+                        "Files of these types open in Glance when double-clicked.",
+                    ));
+                    ui.add_space(8.0);
+
+                    for (index, group) in assoc::GROUPS.iter().enumerate() {
+                        let status = self.file_types.get(index).cloned().unwrap_or_default();
+                        ui.horizontal(|ui| {
+                            ui.set_height(26.0);
+                            ui.label(
+                                egui::RichText::new(group.label)
+                                    .size(13.0)
+                                    .color(Color32::from_gray(225)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let mut on = status.ours;
+                                    if toggle(ui, &mut on).changed() {
+                                        change = Some((index, on));
+                                    }
+                                    // Say who has the job when it isn't us.
+                                    if let Some(app) = status.current.filter(|_| !status.ours) {
+                                        ui.label(note(&elide(&app, 22)));
+                                    }
+                                },
+                            );
+                        });
+                    }
+                });
+            });
+
+        if let Some((index, on)) = change {
+            let group = &assoc::GROUPS[index];
+            if !assoc::set(group, on) {
+                self.say(if on {
+                    "Couldn’t change the default app"
+                } else {
+                    "No earlier app to hand these back to"
+                });
+            }
+            self.file_types = assoc::GROUPS.iter().map(assoc::status).collect();
         }
     }
 
@@ -1979,6 +2079,20 @@ impl eframe::App for Viewer {
             }
         }
         self.handle_keys(&ctx);
+        // DEBUG-SHOT-BEGIN
+        if std::env::var("GLANCE_SHOT").is_ok() {
+            use std::sync::atomic::{AtomicU32, Ordering as O};
+            static FRAMES: AtomicU32 = AtomicU32::new(0);
+            let n = FRAMES.fetch_add(1, O::Relaxed);
+            ctx.request_repaint();
+            let bmp = assoc::GROUPS.iter().find(|g| g.label == "BMP").unwrap();
+            if n == 30 { eprintln!("TMP {now:.1}s set on  ok {}", assoc::set(bmp, true)); }
+            if n > 30 && n < 1500 && n % 150 == 0 { eprintln!("TMP {now:.1}s ours {}", assoc::status(bmp).ours); }
+            if n == 1500 { eprintln!("TMP {now:.1}s set off ok {}", assoc::set(bmp, false)); }
+            if n > 1500 && n % 150 == 0 { eprintln!("TMP {now:.1}s ours {}", assoc::status(bmp).ours); }
+            if n == 2700 { std::process::exit(0); }
+        }
+        // DEBUG-SHOT-END
 
         let response = ui.allocate_rect(full, Sense::click_and_drag());
         let pointer = response.hover_pos();
@@ -2096,6 +2210,7 @@ impl eframe::App for Viewer {
             Some(Panel::Info) => self.panel = None,
             Some(Panel::Help) => self.help_panel(&ctx),
             Some(Panel::ConfirmTrash) => self.confirm_trash_panel(&ctx),
+            Some(Panel::FileTypes) => self.file_types_panel(&ctx),
             None => {}
         }
         // Save once a change has settled (not on every frame of a slider drag).
